@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OMOK — 오목</title>
+<meta name="description" content="플레이어 vs AI 오목 게임. 10×10 보드에서 강한 AI와 1:1 대결!">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Noto+Sans+KR:wght@300;400;700&display=swap" rel="stylesheet">
+<style>
+/* ===================== DESIGN TOKENS ===================== */
+:root {
+  --bg:          #07071a;
+  --bg-card:     rgba(12, 12, 38, 0.92);
+  --board-bg:    #c0853a;
+  --board-edge:  #8a5a18;
+  --board-line:  rgba(80, 45, 10, 0.55);
+  --accent:      #f0c040;
+  --accent-dim:  rgba(240,192,64,0.35);
+  --danger:      #ff4545;
+  --success:     #00e67a;
+  --text:        #eeeeff;
+  --muted:       #7788aa;
+  --win-glow:    #ff6a00;
+}
+
+/* ===================== RESET ===================== */
+*,*::before,*::after { margin:0; padding:0; box-sizing:border-box; }
+body {
+  font-family:'Noto Sans KR',sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  height:100vh;
+  overflow:hidden;
+  user-select:none;
+  -webkit-font-smoothing:antialiased;
+}
+
+/* ===================== SCREENS ===================== */
+.screen {
+  position:absolute;
+  inset:0;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  transition:opacity .55s ease, transform .55s ease;
+}
+.screen.hidden {
+  opacity:0;
+  pointer-events:none;
+  transform:scale(.96);
+}
+
+/* ===================== STARS ===================== */
+#stars {
+  position:fixed;
+  inset:0;
+  z-index:0;
+  pointer-events:none;
+  overflow:hidden;
+}
+.star {
+  position:absolute;
+  border-radius:50%;
+  background:#fff;
+  animation:twinkle var(--d) ease-in-out infinite;
+  animation-delay:var(--dl);
+}
+@keyframes twinkle {
+  0%,100% { opacity:.08; transform:scale(1); }
+  50%      { opacity:.9;  transform:scale(1.4); }
+}
+
+/* ===================== NEBULA BG ===================== */
+body::before {
+  content:'';
+  position:fixed;
+  inset:0;
+  background:
+    radial-gradient(ellipse 80% 60% at 20% 20%, rgba(100,40,180,.18) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 50% at 80% 80%, rgba(30,80,180,.15) 0%, transparent 60%),
+    radial-gradient(ellipse 50% 40% at 50% 50%, rgba(180,100,20,.06) 0%, transparent 70%);
+  z-index:0;
+  pointer-events:none;
+}
+
+/* ==================== INTRO ==================== */
+#screen-intro { flex-direction:column; gap:36px; z-index:1; }
+
+.intro-logo {
+  font-family:'Orbitron',sans-serif;
+  font-size:clamp(3.5rem,9vw,7.5rem);
+  font-weight:900;
+  letter-spacing:.12em;
+  background:linear-gradient(135deg,#ffe680 0%,#f0a800 40%,#ff6a00 70%,#f0c040 100%);
+  background-size:200% 200%;
+  -webkit-background-clip:text;
+  -webkit-text-fill-color:transparent;
+  background-clip:text;
+  animation:logoShimmer 4s ease infinite;
+  filter:drop-shadow(0 0 40px rgba(240,160,20,.55));
+  line-height:1;
+}
+@keyframes logoShimmer {
+  0%,100% { background-position:0% 50%; }
+  50%      { background-position:100% 50%; }
+}
+
+.intro-sub {
+  font-size:.95rem;
+  letter-spacing:.35em;
+  color:var(--muted);
+  text-transform:uppercase;
+  text-align:center;
+}
+
+.stones-row {
+  display:flex;
+  gap:18px;
+  align-items:center;
+  justify-content:center;
+}
+.intro-stone {
+  width:48px; height:48px;
+  border-radius:50%;
+  animation:floatStone 3.2s ease-in-out infinite;
+}
+.intro-stone.b {
+  background:radial-gradient(circle at 35% 30%,#666,#111 55%,#000);
+  box-shadow:inset 0 -3px 9px rgba(0,0,0,.9),inset 0 2px 5px rgba(255,255,255,.15),0 6px 18px rgba(0,0,0,.7);
+}
+.intro-stone.w {
+  background:radial-gradient(circle at 35% 30%,#fff,#ddd 55%,#bbb);
+  box-shadow:inset 0 -3px 9px rgba(0,0,0,.2),inset 0 2px 5px rgba(255,255,255,.9),0 6px 18px rgba(255,255,255,.15);
+  animation-delay:1.6s;
+}
+@keyframes floatStone {
+  0%,100% { transform:translateY(0); }
+  50%      { transform:translateY(-14px); }
+}
+
+.btn-start {
+  font-family:'Orbitron',sans-serif;
+  font-size:1.15rem;
+  font-weight:700;
+  letter-spacing:.2em;
+  padding:18px 64px;
+  border:none;
+  border-radius:50px;
+  background:linear-gradient(135deg,#f0c040,#d07010);
+  color:#060612;
+  cursor:pointer;
+  position:relative;
+  overflow:hidden;
+  transition:transform .2s, box-shadow .3s;
+  animation:startPulse 2.2s ease-in-out infinite;
+}
+.btn-start::after {
+  content:'';
+  position:absolute;
+  inset:0;
+  background:linear-gradient(135deg,rgba(255,255,255,.28),transparent 60%);
+  opacity:0;
+  transition:opacity .25s;
+}
+.btn-start:hover::after { opacity:1; }
+.btn-start:hover { transform:scale(1.06); box-shadow:0 0 50px rgba(240,192,40,.75); }
+.btn-start:active { transform:scale(.97); }
+@keyframes startPulse {
+  0%,100% { box-shadow:0 0 22px rgba(240,192,40,.4); }
+  50%      { box-shadow:0 0 55px rgba(240,192,40,.8); }
+}
+
+/* ==================== GAME SCREEN ==================== */
+#screen-game { flex-direction:column; gap:14px; z-index:1; }
+
+/* HUD */
+.hud {
+  display:flex;
+  align-items:center;
+  gap:14px;
+  width:100%;
+  max-width:510px;
+}
+
+.pcard {
+  flex:1;
+  background:var(--bg-card);
+  border:1.5px solid rgba(255,255,255,.07);
+  border-radius:18px;
+  padding:11px 14px;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  transition:border-color .35s, box-shadow .35s;
+  position:relative;
+  overflow:hidden;
+}
+.pcard.active {
+  border-color:var(--accent);
+  box-shadow:0 0 24px var(--accent-dim);
+}
+.pcard.active::before {
+  content:'';
+  position:absolute;
+  inset:0;
+  background:linear-gradient(135deg,rgba(240,192,64,.09),transparent);
+}
+.pcard-icon {
+  width:30px; height:30px;
+  border-radius:50%;
+  flex-shrink:0;
+}
+.pcard-icon.b {
+  background:radial-gradient(circle at 35% 30%,#666,#111 55%,#000);
+  box-shadow:inset 0 -2px 6px rgba(0,0,0,.9),inset 0 1.5px 4px rgba(255,255,255,.15);
+}
+.pcard-icon.w {
+  background:radial-gradient(circle at 35% 30%,#fff,#ddd 55%,#bbb);
+  box-shadow:inset 0 -2px 6px rgba(0,0,0,.18),inset 0 1.5px 4px rgba(255,255,255,.85);
+}
+.pcard-info { flex:1; min-width:0; }
+.pcard-label { font-size:.6rem; color:var(--muted); letter-spacing:.22em; text-transform:uppercase; }
+.pcard-name  { font-family:'Orbitron',sans-serif; font-size:.85rem; font-weight:700; white-space:nowrap; }
+.pcard-badge {
+  font-size:.58rem;
+  background:var(--accent);
+  color:#000;
+  padding:2px 9px;
+  border-radius:20px;
+  font-weight:700;
+  letter-spacing:.1em;
+  animation:badge 1s ease-in-out infinite;
+  white-space:nowrap;
+}
+@keyframes badge {
+  0%,100% { opacity:1; } 50% { opacity:.55; }
+}
+
+/* Timer */
+.timer-wrap { display:flex; flex-direction:column; align-items:center; }
+.timer-ring {
+  width:54px; height:54px;
+  position:relative;
+}
+.timer-svg { width:100%; height:100%; transform:rotate(-90deg); }
+.t-track {
+  fill:none;
+  stroke:rgba(255,255,255,.1);
+  stroke-width:4.5;
+}
+.t-prog {
+  fill:none;
+  stroke:var(--accent);
+  stroke-width:4.5;
+  stroke-linecap:round;
+  stroke-dasharray:126.92;
+  stroke-dashoffset:0;
+  transition:stroke-dashoffset 1s linear, stroke .4s;
+}
+.timer-num {
+  position:absolute; inset:0;
+  display:flex; align-items:center; justify-content:center;
+  font-family:'Orbitron',sans-serif;
+  font-size:1rem; font-weight:700;
+  transition:color .4s;
+}
+
+/* Board */
+.board-outer {
+  position:relative;
+  padding:5px;
+  background:linear-gradient(135deg,rgba(240,192,64,.35),rgba(130,80,20,.5),rgba(240,192,64,.25));
+  border-radius:16px;
+  box-shadow:0 0 80px rgba(0,0,0,.9), 0 0 30px rgba(240,160,20,.15);
+}
+#board {
+  display:grid;
+  grid-template-columns:repeat(10,46px);
+  grid-template-rows:repeat(10,46px);
+  gap:1px;
+  background:var(--board-line);
+  padding:20px;
+  background-color:var(--board-line);
+  border-radius:12px;
+  position:relative;
+  overflow:hidden;
+}
+#board::before {
+  content:'';
+  position:absolute; inset:0;
+  background:var(--board-bg);
+  z-index:0;
+}
+.cell {
+  width:46px; height:46px;
+  background:var(--board-bg);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
+  position:relative;
+  z-index:1;
+  transition:background .15s;
+}
+.cell:hover { background:color-mix(in srgb, var(--board-bg) 85%, white); }
+.cell.empty:hover .hint { opacity:.28; }
+.hint {
+  width:22px; height:22px;
+  border-radius:50%;
+  background:rgba(255,255,255,.6);
+  opacity:0;
+  transition:opacity .18s;
+  pointer-events:none;
+}
+
+/* Stones */
+.stone {
+  width:38px; height:38px;
+  border-radius:50%;
+  position:absolute;
+  animation:dropIn .28s cubic-bezier(.34,1.56,.64,1);
+  pointer-events:none;
+}
+@keyframes dropIn {
+  from { transform:scale(0) rotate(-160deg); opacity:0; }
+  to   { transform:scale(1) rotate(0deg);    opacity:1; }
+}
+.stone.b {
+  background:radial-gradient(circle at 35% 28%,#777,#1a1a1a 50%,#000);
+  box-shadow:
+    inset 0 -3px 9px rgba(0,0,0,.85),
+    inset 0 2.5px 6px rgba(255,255,255,.18),
+    0 4px 14px rgba(0,0,0,.65);
+}
+.stone.w {
+  background:radial-gradient(circle at 35% 28%,#ffffff,#e0e0e0 50%,#bfbfbf);
+  box-shadow:
+    inset 0 -3px 9px rgba(0,0,0,.18),
+    inset 0 2.5px 6px rgba(255,255,255,.95),
+    0 4px 14px rgba(0,0,0,.45);
+}
+.stone.last::after {
+  content:'';
+  position:absolute;
+  width:9px; height:9px;
+  border-radius:50%;
+  background:#ff3300;
+  top:50%; left:50%;
+  transform:translate(-50%,-50%);
+  box-shadow:0 0 8px 2px #ff3300;
+}
+.stone.win {
+  animation:winPulse .75s ease-in-out infinite alternate;
+}
+@keyframes winPulse {
+  from { box-shadow:0 0 12px var(--win-glow),0 0 24px var(--win-glow); }
+  to   { box-shadow:0 0 28px var(--win-glow),0 0 60px var(--win-glow),0 0 90px rgba(255,106,0,.4); }
+}
+
+/* AI thinking */
+.thinking {
+  position:absolute;
+  bottom:-34px; left:50%;
+  transform:translateX(-50%);
+  display:flex; align-items:center; gap:8px;
+  font-size:.78rem; color:var(--muted);
+  white-space:nowrap;
+  opacity:0; pointer-events:none;
+  transition:opacity .3s;
+}
+.thinking.show { opacity:1; }
+.tdot { display:inline-block; width:5px; height:5px; border-radius:50%; background:var(--accent); }
+.tdot { animation:dot 1.1s ease-in-out infinite; }
+.tdot:nth-child(2) { animation-delay:.18s; }
+.tdot:nth-child(3) { animation-delay:.36s; }
+@keyframes dot {
+  0%,80%,100% { transform:scale(.55); opacity:.35; }
+  40%          { transform:scale(1);   opacity:1;  }
+}
+
+.btn-quit {
+  font-family:'Noto Sans KR',sans-serif;
+  font-size:.82rem;
+  padding:8px 26px;
+  background:rgba(255,255,255,.05);
+  color:var(--muted);
+  border:1px solid rgba(255,255,255,.1);
+  border-radius:30px;
+  cursor:pointer;
+  transition:all .2s;
+  letter-spacing:.06em;
+}
+.btn-quit:hover { background:rgba(255,80,80,.14); border-color:rgba(255,80,80,.35); color:#ff9090; }
+
+/* ==================== RESULT ==================== */
+#screen-result { flex-direction:column; gap:28px; z-index:1; }
+
+.result-card {
+  background:var(--bg-card);
+  border:1px solid rgba(255,255,255,.1);
+  border-radius:28px;
+  padding:54px 80px;
+  text-align:center;
+  position:relative;
+  overflow:hidden;
+  backdrop-filter:blur(24px);
+  box-shadow:0 0 60px rgba(0,0,0,.7);
+}
+.result-card::before {
+  content:'';
+  position:absolute; inset:0;
+  background:linear-gradient(135deg,rgba(240,192,64,.04),transparent 50%,rgba(240,192,64,.04));
+  animation:cardShimmer 4s ease infinite;
+}
+@keyframes cardShimmer { 0%,100%{opacity:.5} 50%{opacity:1} }
+
+.result-emoji {
+  font-size:5.5rem;
+  display:block;
+  margin-bottom:14px;
+  animation:popIn .55s cubic-bezier(.34,1.56,.64,1);
+}
+@keyframes popIn {
+  from { transform:scale(0) rotate(-30deg); opacity:0; }
+  to   { transform:scale(1) rotate(0deg);   opacity:1; }
+}
+.result-label {
+  font-size:.82rem; letter-spacing:.35em; color:var(--muted);
+  text-transform:uppercase; margin-bottom:10px;
+}
+.result-title {
+  font-family:'Orbitron',sans-serif;
+  font-size:clamp(1.8rem,4.5vw,2.9rem);
+  font-weight:900;
+  background:linear-gradient(135deg,#ffe680,#f0a800,#ff8c00);
+  background-size:200%;
+  -webkit-background-clip:text;
+  -webkit-text-fill-color:transparent;
+  background-clip:text;
+  animation:logoShimmer 2.5s ease infinite;
+}
+.result-title.ai   { background:linear-gradient(135deg,#ff4545,#ff0090); background-size:200%; }
+.result-title.draw { background:linear-gradient(135deg,#60a0ff,#9060ff);  background-size:200%; }
+
+.result-btns { display:flex; gap:14px; justify-content:center; }
+.btn-retry {
+  font-family:'Orbitron',sans-serif;
+  font-size:.95rem; font-weight:700;
+  letter-spacing:.16em;
+  padding:14px 42px;
+  background:linear-gradient(135deg,#f0c040,#c87010);
+  color:#060612;
+  border:none; border-radius:50px;
+  cursor:pointer;
+  transition:all .2s;
+}
+.btn-retry:hover { transform:scale(1.05); box-shadow:0 0 34px rgba(240,192,40,.6); }
+.btn-home {
+  font-family:'Noto Sans KR',sans-serif;
+  font-size:.95rem;
+  padding:14px 42px;
+  background:rgba(255,255,255,.06);
+  color:var(--muted);
+  border:1px solid rgba(255,255,255,.14);
+  border-radius:50px;
+  cursor:pointer;
+  transition:all .2s;
+}
+.btn-home:hover { background:rgba(255,255,255,.13); color:var(--text); }
+
+/* Confetti */
+.confetti {
+  position:fixed;
+  pointer-events:none;
+  border-radius:2px;
+  animation:cffall linear forwards;
+  z-index:200;
+}
+@keyframes cffall {
+  0%   { transform:translateY(-30px) rotate(0deg);   opacity:1; }
+  100% { transform:translateY(110vh) rotate(760deg); opacity:0; }
+}
+</style>
+</head>
+<body>
+
+<!-- Stars -->
+<div id="stars"></div>
+
+<!-- ============================== INTRO ============================== -->
+<div class="screen" id="screen-intro">
+  <div style="display:flex;flex-direction:column;align-items:center;gap:32px;">
+    <div class="stones-row">
+      <div class="intro-stone b"></div>
+      <div class="intro-stone w"></div>
+    </div>
+    <div>
+      <h1 class="intro-logo">OMOK</h1>
+      <p class="intro-sub">Player vs AI &nbsp;·&nbsp; 10 × 10</p>
+    </div>
+    <button class="btn-start" id="btn-start">게임 시작</button>
+  </div>
+</div>
+
+<!-- ============================== GAME ============================== -->
+<div class="screen hidden" id="screen-game">
+  <div style="display:flex;flex-direction:column;align-items:center;gap:14px;">
+
+    <!-- HUD -->
+    <div class="hud">
+      <!-- Player -->
+      <div class="pcard active" id="card-p">
+        <div class="pcard-icon b"></div>
+        <div class="pcard-info">
+          <div class="pcard-label">Player</div>
+          <div class="pcard-name">YOU</div>
+        </div>
+        <span class="pcard-badge" id="badge-p">YOUR TURN</span>
+      </div>
+
+      <!-- Timer -->
+      <div class="timer-wrap">
+        <div class="timer-ring">
+          <svg class="timer-svg" viewBox="0 0 44 44">
+            <circle class="t-track" cx="22" cy="22" r="20.2"/>
+            <circle class="t-prog"  cx="22" cy="22" r="20.2" id="t-arc"/>
+          </svg>
+          <div class="timer-num" id="t-num">30</div>
+        </div>
+      </div>
+
+      <!-- AI -->
+      <div class="pcard" id="card-ai">
+        <div class="pcard-icon w"></div>
+        <div class="pcard-info">
+          <div class="pcard-label">Computer</div>
+          <div class="pcard-name">AI</div>
+        </div>
+        <span class="pcard-badge" id="badge-ai" style="display:none">AI TURN</span>
+      </div>
+    </div>
+
+    <!-- Board -->
+    <div class="board-outer">
+      <div id="board"></div>
+      <div class="thinking" id="thinking">
+        AI가 생각 중&nbsp;
+        <span class="tdot"></span><span class="tdot"></span><span class="tdot"></span>
+      </div>
+    </div>
+
+    <button class="btn-quit" id="btn-quit">처음으로</button>
+  </div>
+</div>
+
+<!-- ============================== RESULT ============================== -->
+<div class="screen hidden" id="screen-result">
+  <div style="display:flex;flex-direction:column;align-items:center;gap:28px;">
+    <div class="result-card">
+      <span class="result-emoji" id="r-emoji">🏆</span>
+      <div class="result-label">Game Over</div>
+      <div class="result-title" id="r-title">PLAYER WIN!</div>
+    </div>
+    <div class="result-btns">
+      <button class="btn-retry" id="btn-retry">다시 하기</button>
+      <button class="btn-home"  id="btn-home2">처음으로</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================== SCRIPT ============================== -->
+<script>
+'use strict';
+/* ─── constants ─── */
+const N       = 10;
+const PLAYER  = 1;
+const AI      = 2;
+const EMPTY   = 0;
+const TICK    = 30;          // seconds per player turn
+const CIRC    = 2*Math.PI*20.2; // SVG circumference (r=20.2)
+
+/* ─── state ─── */
+let board, turn, active, timeLeft, timerId, lastMove, thinking;
+
+/* ─────────────── STARS ─────────────── */
+(function(){
+  const c = document.getElementById('stars');
+  for(let i=0;i<140;i++){
+    const s = document.createElement('div');
+    s.className='star';
+    const sz = Math.random()*2.8+.4;
+    s.style.cssText=`
+      width:${sz}px;height:${sz}px;
+      left:${Math.random()*100}%;
+      top:${Math.random()*100}%;
+      --d:${(Math.random()*3+1.8).toFixed(1)}s;
+      --dl:${(Math.random()*4).toFixed(1)}s;
+    `;
+    c.appendChild(s);
+  }
+})();
+
+/* ─────────────── SCREEN ─────────────── */
+function show(id){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.add('hidden'));
+  document.getElementById(id).classList.remove('hidden');
+}
+function goHome(){
+  stopTimer();
+  active=false;
+  show('screen-intro');
+}
+
+/* ─────────────── INIT ─────────────── */
+function startGame(){
+  board   = Array.from({length:N},()=>new Array(N).fill(EMPTY));
+  turn    = PLAYER;
+  active  = true;
+  thinking= false;
+  lastMove= null;
+  renderBoard();
+  updateHUD();
+  startTimer();
+  show('screen-game');
+}
+
+/* ─────────────── RENDER ─────────────── */
+function renderBoard(){
+  const el = document.getElementById('board');
+  el.innerHTML='';
+  for(let r=0;r<N;r++){
+    for(let c=0;c<N;c++){
+      const cell=document.createElement('div');
+      cell.className='cell';
+      cell.id=`c${r}_${c}`;
+      cell.dataset.r=r; cell.dataset.c=c;
+      if(board[r][c]===EMPTY){
+        cell.classList.add('empty');
+        const hint=document.createElement('div');
+        hint.className='hint';
+        cell.appendChild(hint);
+        cell.addEventListener('click',onCellClick);
+      } else {
+        const stone=document.createElement('div');
+        const who=board[r][c]===PLAYER?'b':'w';
+        stone.className=`stone ${who}`;
+        if(lastMove&&lastMove[0]===r&&lastMove[1]===c)
+          stone.classList.add('last');
+        cell.appendChild(stone);
+      }
+      el.appendChild(cell);
+    }
+  }
+}
+
+function markWin(cells){
+  cells.forEach(([r,c])=>{
+    const stone=document.querySelector(`#c${r}_${c} .stone`);
+    if(stone) stone.classList.add('win');
+  });
+}
+
+/* ─────────────── INPUT ─────────────── */
+function onCellClick(){
+  if(!active||turn!==PLAYER||thinking)return;
+  const r=+this.dataset.r, c=+this.dataset.c;
+  if(board[r][c]!==EMPTY)return;
+  placeStone(r,c,PLAYER);
+}
+
+/* ─────────────── PLACE ─────────────── */
+function placeStone(r,c,who){
+  board[r][c]=who;
+  lastMove=[r,c];
+  renderBoard();
+
+  const win=checkWin(r,c,who);
+  if(win){ endGame(who,win); return; }
+  if(full()){ endGame(null,null); return; }
+
+  turn=(who===PLAYER)?AI:PLAYER;
+  updateHUD();
+  resetTimer();
+  if(turn===AI) triggerAI();
+}
+
+/* ─────────────── WIN / FULL ─────────────── */
+function checkWin(r,c,who){
+  const dirs=[[0,1],[1,0],[1,1],[1,-1]];
+  for(const [dr,dc] of dirs){
+    const cells=collect(r,c,dr,dc,who);
+    if(cells.length>=5) return cells;
+  }
+  return null;
+}
+function collect(r,c,dr,dc,who){
+  const cells=[[r,c]];
+  for(let i=1;i<5;i++){
+    const nr=r+dr*i,nc=c+dc*i;
+    if(nr<0||nr>=N||nc<0||nc>=N||board[nr][nc]!==who)break;
+    cells.push([nr,nc]);
+  }
+  for(let i=1;i<5;i++){
+    const nr=r-dr*i,nc=c-dc*i;
+    if(nr<0||nr>=N||nc<0||nc>=N||board[nr][nc]!==who)break;
+    cells.push([nr,nc]);
+  }
+  return cells;
+}
+function full(){
+  return board.every(row=>row.every(v=>v!==EMPTY));
+}
+
+/* ─────────────── HUD ─────────────── */
+function updateHUD(){
+  const ip=(turn===PLAYER);
+  document.getElementById('card-p').classList.toggle('active',ip);
+  document.getElementById('card-ai').classList.toggle('active',!ip);
+  document.getElementById('badge-p').style.display=ip?'':'none';
+  document.getElementById('badge-ai').style.display=ip?'none':'';
+  document.getElementById('thinking').classList.remove('show');
+}
+
+/* ─────────────── TIMER ─────────────── */
+function startTimer(){
+  timeLeft=TICK;
+  renderTimer();
+  stopTimer();
+  timerId=setInterval(tick,1000);
+}
+function resetTimer(){ startTimer(); }
+function stopTimer(){
+  if(timerId){clearInterval(timerId);timerId=null;}
+}
+function tick(){
+  timeLeft--;
+  renderTimer();
+  if(timeLeft<=0){
+    stopTimer();
+    if(turn===PLAYER&&active&&!thinking){
+      // timeout: place randomly on any empty cell
+      const empties=[];
+      for(let r=0;r<N;r++) for(let c=0;c<N;c++)
+        if(board[r][c]===EMPTY) empties.push([r,c]);
+      if(empties.length){
+        const [r,c]=empties[Math.floor(Math.random()*empties.length)];
+        placeStone(r,c,PLAYER);
+      }
+    }
+  }
+}
+function renderTimer(){
+  const arc=document.getElementById('t-arc');
+  const num=document.getElementById('t-num');
+  const ratio=timeLeft/TICK;
+  arc.style.strokeDashoffset=CIRC*(1-ratio);
+  num.textContent=timeLeft;
+  if(timeLeft<=10){
+    arc.style.stroke='#ff4545'; num.style.color='#ff4545';
+  } else if(timeLeft<=20){
+    arc.style.stroke='#ffaa00'; num.style.color='#ffaa00';
+  } else {
+    arc.style.stroke='var(--accent)'; num.style.color='var(--text)';
+  }
+}
+
+/* ─────────────── AI ─────────────── */
+function triggerAI(){
+  thinking=true;
+  stopTimer();
+  document.getElementById('thinking').classList.add('show');
+  setTimeout(()=>{
+    const mv=bestMove();
+    thinking=false;
+    document.getElementById('thinking').classList.remove('show');
+    if(mv&&active) placeStone(mv[0],mv[1],AI);
+  }, 280+Math.random()*220);
+}
+
+/* candidates: empty cells within radius 2 of any stone */
+function candidates(){
+  const set=new Set();
+  let any=false;
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+    if(board[r][c]!==EMPTY){
+      any=true;
+      for(let dr=-2;dr<=2;dr++) for(let dc=-2;dc<=2;dc++){
+        const nr=r+dr,nc=c+dc;
+        if(nr>=0&&nr<N&&nc>=0&&nc<N&&board[nr][nc]===EMPTY)
+          set.add(nr*N+nc);
+      }
+    }
+  }
+  if(!any) return [[4,4]];
+  return [...set].map(k=>[Math.floor(k/N),k%N]);
+}
+
+/* ─── score for a run of 5 values ─── */
+const SCORE=[0,2,100,2000,100000,10000000];
+function segScore(seg,who){
+  const opp=who===PLAYER?AI:PLAYER;
+  let mine=0,theirs=0;
+  for(const v of seg){
+    if(v===who)mine++;
+    else if(v===opp)theirs++;
+  }
+  if(theirs>0||mine===0) return 0;
+  return SCORE[mine];
+}
+
+/* ─── evaluate full board for 'who' ─── */
+function evalBoard(who){
+  const opp=who===PLAYER?AI:PLAYER;
+  let s=0;
+  // rows
+  for(let r=0;r<N;r++)
+    for(let c=0;c<=N-5;c++){
+      const seg=board[r].slice(c,c+5);
+      s+=segScore(seg,who)-segScore(seg,opp)*.9;
+    }
+  // cols
+  for(let c=0;c<N;c++)
+    for(let r=0;r<=N-5;r++){
+      const seg=[board[r][c],board[r+1][c],board[r+2][c],board[r+3][c],board[r+4][c]];
+      s+=segScore(seg,who)-segScore(seg,opp)*.9;
+    }
+  // diag ↘
+  for(let r=0;r<=N-5;r++) for(let c=0;c<=N-5;c++){
+    const seg=[board[r][c],board[r+1][c+1],board[r+2][c+2],board[r+3][c+3],board[r+4][c+4]];
+    s+=segScore(seg,who)-segScore(seg,opp)*.9;
+  }
+  // diag ↙
+  for(let r=0;r<=N-5;r++) for(let c=4;c<N;c++){
+    const seg=[board[r][c],board[r+1][c-1],board[r+2][c-2],board[r+3][c-3],board[r+4][c-4]];
+    s+=segScore(seg,who)-segScore(seg,opp)*.9;
+  }
+  return s;
+}
+
+/* ─── minimax with alpha-beta ─── */
+function minimax(depth,alpha,beta,isMax){
+  const cands=candidates();
+
+  // terminal win check (fast)
+  for(const [r,c] of cands){
+    board[r][c]=AI;
+    const wai=checkWin(r,c,AI);
+    board[r][c]=EMPTY;
+    if(wai) return 10000000-(4-depth)*50;
+  }
+  for(const [r,c] of cands){
+    board[r][c]=PLAYER;
+    const wpl=checkWin(r,c,PLAYER);
+    board[r][c]=EMPTY;
+    if(wpl) return -10000000+(4-depth)*50;
+  }
+
+  if(depth===0) return evalBoard(AI);
+
+  // sort candidates for better pruning
+  const scored=cands.map(([r,c])=>{
+    board[r][c]=isMax?AI:PLAYER;
+    const v=evalBoard(AI);
+    board[r][c]=EMPTY;
+    return{r,c,v};
+  }).sort((a,b)=>isMax?b.v-a.v:a.v-b.v);
+
+  if(isMax){
+    let best=-Infinity;
+    for(const {r,c} of scored){
+      board[r][c]=AI;
+      const v=minimax(depth-1,alpha,beta,false);
+      board[r][c]=EMPTY;
+      if(v>best)best=v;
+      if(v>alpha)alpha=v;
+      if(beta<=alpha)break;
+    }
+    return best;
+  } else {
+    let best=Infinity;
+    for(const {r,c} of scored){
+      board[r][c]=PLAYER;
+      const v=minimax(depth-1,alpha,beta,true);
+      board[r][c]=EMPTY;
+      if(v<best)best=v;
+      if(v<beta)beta=v;
+      if(beta<=alpha)break;
+    }
+    return best;
+  }
+}
+
+function bestMove(){
+  const cands=candidates();
+  if(!cands.length)return null;
+  if(cands.length===1)return cands[0];
+
+  // instant win
+  for(const [r,c] of cands){
+    board[r][c]=AI;
+    if(checkWin(r,c,AI)){ board[r][c]=EMPTY; return[r,c]; }
+    board[r][c]=EMPTY;
+  }
+  // instant block
+  for(const [r,c] of cands){
+    board[r][c]=PLAYER;
+    if(checkWin(r,c,PLAYER)){ board[r][c]=EMPTY; return[r,c]; }
+    board[r][c]=EMPTY;
+  }
+
+  const depth=cands.length>25?3:4;
+  let bestVal=-Infinity, bestPos=cands[0];
+
+  // sort for first move quality
+  const sorted=cands.map(([r,c])=>{
+    board[r][c]=AI;
+    const v=evalBoard(AI);
+    board[r][c]=EMPTY;
+    return{r,c,v};
+  }).sort((a,b)=>b.v-a.v);
+
+  for(const {r,c} of sorted){
+    board[r][c]=AI;
+    const v=minimax(depth-1,-Infinity,Infinity,false);
+    board[r][c]=EMPTY;
+    if(v>bestVal){ bestVal=v; bestPos=[r,c]; }
+  }
+  return bestPos;
+}
+
+/* ─────────────── END GAME ─────────────── */
+function endGame(winner,winCells){
+  active=false;
+  stopTimer();
+  if(winCells) markWin(winCells);
+
+  const delay=winCells?1200:500;
+  setTimeout(()=>{
+    const emoji=document.getElementById('r-emoji');
+    const title=document.getElementById('r-title');
+    title.className='result-title';
+    if(winner===PLAYER){
+      emoji.textContent='🏆'; title.textContent='PLAYER WIN!';
+      launchConfetti();
+    } else if(winner===AI){
+      emoji.textContent='💻'; title.textContent='AI WIN!';
+      title.classList.add('ai');
+    } else {
+      emoji.textContent='🤝'; title.textContent='DRAW';
+      title.classList.add('draw');
+    }
+    show('screen-result');
+  },delay);
+}
+
+/* ─────────────── CONFETTI ─────────────── */
+function launchConfetti(){
+  const cols=['#f0c040','#ff8c00','#ff4545','#00e67a','#60b0ff','#ff60e0','#fff'];
+  for(let i=0;i<90;i++){
+    const el=document.createElement('div');
+    el.className='confetti';
+    const size=Math.random()*10+5;
+    el.style.cssText=`
+      left:${Math.random()*100}vw;
+      top:-20px;
+      width:${size}px;
+      height:${size}px;
+      background:${cols[Math.floor(Math.random()*cols.length)]};
+      border-radius:${Math.random()>.5?'50%':'3px'};
+      animation-duration:${(Math.random()*2.5+2).toFixed(2)}s;
+      animation-delay:${(Math.random()*1.8).toFixed(2)}s;
+    `;
+    document.body.appendChild(el);
+    el.addEventListener('animationend',()=>el.remove());
+  }
+}
+
+/* ─────────────── EVENTS ─────────────── */
+document.getElementById('btn-start').addEventListener('click',startGame);
+document.getElementById('btn-retry').addEventListener('click',startGame);
+document.getElementById('btn-quit').addEventListener('click',goHome);
+document.getElementById('btn-home2').addEventListener('click',goHome);
+</script>
+</body>
+</html>
